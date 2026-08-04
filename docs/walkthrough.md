@@ -1,8 +1,6 @@
-<CH.Scrollycoding>
-
 This program is a local Git-adjacent recorder: the CLI observes repository state, captures drafts of uncommitted changes, attaches intent and evidence, and later accepts or rejects those drafts with lineage. The first Rust-specific thing to notice is that the command-line grammar is data, not hand-written parser code. `clap` reads these structs and enums through derived trait implementations, so adding a command mostly means adding a new enum variant and an argument struct. In a Python or Go CLI you might write a chain of parser registrations; here, Rust's type system becomes the registry.
 
-```rust crates/ngit-cli/src/main.rs focus=1:37
+```rust
 #[derive(Debug, Parser)]
 #[command(name = "ngit")]
 #[command(about = "Local code-editing blackbox for evidence, intent, rationale, and lineage")]
@@ -46,7 +44,7 @@ enum Commands {
 
 The executable keeps process exit behavior separate from application logic. `main` does not perform any Git work; it only converts the result of `run` into a process status. That `match` is Rust's ordinary enum handling: success carries `()`, the unit value, and failure carries a typed error that can be formatted. A JS or Python version might let an exception bubble to the runtime; this code decides explicitly what the operating system should see.
 
-```rust crates/ngit-cli/src/main.rs focus=1:8
+```rust
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -62,7 +60,7 @@ fn main() -> ExitCode {
 
 The central dispatch consumes `cli.command` and pattern-matches on the exact command variant. That consumption is intentional: after the match begins, each arm owns only the argument struct it needs, so fields like `args.intent` can be moved directly into library options without copying. At the same time, `cwd` is borrowed as `&cwd` over and over because the library only needs to read the path, not take ownership of it. The `?` operator makes every fallible core call either produce a value for the arm or return early from `run`. In an OOP CLI, this might be a method table or inheritance hierarchy; Rust reaches for enum variants plus exhaustive matching.
 
-```rust crates/ngit-cli/src/main.rs focus=1:48
+```rust
 fn run() -> CoreResult<()> {
     let cli = Cli::parse();
     let cwd = std::env::current_dir().map_err(|source| ngit_core::CoreError::Io {
@@ -274,7 +272,7 @@ fn run() -> CoreResult<()> {
 
 The library uses one error enum as the vocabulary for everything that can go wrong in core operations. `thiserror::Error` derives the standard `Error` behavior and uses each `#[error(...)]` attribute as the display message, so error formatting stays next to the variant that carries the data. Variants can be tuple-like, struct-like, or data-free, which replaces the "base exception class plus subclasses" pattern common in other languages. The alias at the top keeps signatures readable while still preserving the full error type.
 
-```rust crates/ngit-core/src/lib.rs focus=1:39
+```rust
 pub type CoreResult<T> = Result<T, CoreError>;
 
 #[derive(Debug, Error)]
@@ -320,7 +318,7 @@ pub enum CoreError {
 
 These record types are plain structs, but the derives give them behavior that another language might put in a model superclass or reflection framework. `Serialize`, `Deserialize`, and `JsonSchema` are trait implementations generated at compile time; `Clone`, `PartialEq`, and `Eq` are also explicit capabilities, not assumed by default. `Option<String>` is Rust's nullable value, but it must be handled as an enum rather than silently used as a string. The `#[serde(rename = "type")]` attribute is a good example of Rust code keeping a valid field name while controlling the external JSON shape.
 
-```rust crates/ngit-core/src/lib.rs focus=1:49
+```rust
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct RepoSnapshot {
     pub schema_version: u32,
@@ -377,7 +375,7 @@ pub struct AnnotationRecord {
 
 `capture` is where ownership becomes concrete rather than theoretical. The snapshot is first borrowed to derive `changed_paths`, then moved into `repo_snapshot`; after that, this function cannot keep using `snapshot` because the draft owns it. Strings that must be reused, such as `draft_id` and `options.trigger`, are cloned deliberately, while `options.intent` is moved into `if let Some(intent)` because it is only needed in that branch. A Go or JS programmer might casually reuse these values after assignment; Rust forces each reuse to be either a borrow, a move, or an explicit clone.
 
-```rust crates/ngit-core/src/lib.rs focus=1:73
+```rust
 pub fn capture(repo_path: &Path, options: CaptureOptions) -> CoreResult<DraftChange> {
     let root = initialized_root(repo_path)?;
     let _lock = StoreLock::acquire(&root, "capture")?;
@@ -458,7 +456,7 @@ pub fn capture(repo_path: &Path, options: CaptureOptions) -> CoreResult<DraftCha
 
 Running evidence shows Rust's enum matching as control flow, including a guard on one branch. `child.try_wait()` returns a `Result<Option<ExitStatus>, _>`: `?` handles the outer failure, then `match` handles whether the process has exited. The `None if ...` arm is a precise timeout case, and the final `None` arm sleeps and loops. In many languages this would be a mutable flag plus nested conditionals; Rust lets the return type drive the shape of the code.
 
-```rust crates/ngit-core/src/lib.rs focus=1:46
+```rust
 pub fn run_evidence_with_options(
     repo_path: &Path,
     draft_id: &str,
@@ -572,7 +570,7 @@ pub fn run_evidence_with_options(
 
 The watch path has two iterator chains that are idiomatic Rust in different ways. The nested `any` calls short-circuit when a signal matches a configured trigger, so there is no manual loop state to maintain. Then `drop(_lock)` explicitly releases the RAII lock before calling `capture`, because `capture` needs to acquire another lock and Rust would otherwise keep `_lock` alive until the end of the scope. A reader from a garbage-collected language may expect cleanup to happen eventually; Rust makes deterministic cleanup part of lexical ownership.
 
-```rust crates/ngit-core/src/lib.rs focus=8:26
+```rust
 pub fn watch_capture_once(repo_path: &Path) -> CoreResult<(EventRecord, Option<DraftChange>)> {
     let root = initialized_root(repo_path)?;
     let _lock = StoreLock::acquire(&root, "watch")?;
@@ -605,7 +603,7 @@ pub fn watch_capture_once(repo_path: &Path) -> CoreResult<(EventRecord, Option<D
 
 The `Record` enum is a sum type: a value is exactly one of these variants, each carrying a different record struct. `owner_for` matches all variants to compute a string label, and the compiler can warn if a new record variant is added without updating this match. This is a common Rust alternative to inheritance or tagged dictionaries: the tag and payload are one typed value, and pattern matching is the dispatch mechanism. The `_` wildcard is not used here, which is deliberate because explicit arms preserve exhaustiveness as the model grows.
 
-```rust crates/ngit-core/src/lib.rs focus=1:10,12:25
+```rust
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(tag = "kind", content = "record")]
 pub enum Record {
@@ -639,7 +637,7 @@ fn owner_for(root: &Path, id: &str) -> CoreResult<RecordOwner> {
 
 The JSON helpers are generic over traits instead of inheriting from a base model type. `read_json<T: DeserializeOwned>` can read any owned value that Serde knows how to deserialize, while `write_json_atomic<T: Serialize>` can write any serializable value by reference. The interesting Rust bit is that the type parameter is constrained by capabilities, not by ancestry. In a dynamic language this might be "try to JSON encode it and hope"; in Rust, the compiler rejects a call unless the type implements the required trait.
 
-```rust crates/ngit-core/src/lib.rs focus=1:23,25:54
+```rust
 fn read_json<T: DeserializeOwned>(path: &Path) -> CoreResult<T> {
     let file = File::open(path).map_err(|source| CoreError::Io {
         path: path.to_path_buf(),
@@ -700,7 +698,7 @@ fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> CoreResult<()> {
 
 `StoreLock` is a small example of RAII, a Rust pattern where owning a value also owns cleanup responsibility. `StoreLock::acquire` creates a lock file and returns a struct that owns its path. The `Drop` implementation runs automatically when the value leaves scope, including early returns caused by `?`, so every successful acquisition has one cleanup point. In languages with `finally` or deferred cleanup, you might write that manually at each call site; here the cleanup lives with the resource type.
 
-```rust crates/ngit-core/src/lib.rs focus=1:37,39:43
+```rust
 struct StoreLock {
     path: PathBuf,
 }
@@ -748,9 +746,6 @@ impl Drop for StoreLock {
     }
 }
 ```
-
-</CH.Scrollycoding>
-
 ## Key Rust concepts
 
 - [Ownership and borrowing](https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html): every value has one owner, and code must choose between moving, borrowing, or cloning data.
@@ -761,4 +756,4 @@ impl Drop for StoreLock {
 
 ## Maintenance Note
 
-If you change the highlighted CLI dispatch, core record types, capture/evidence flow, lineage handling, JSON helpers, or lock lifecycle code, review this walkthrough and update the affected step. Small formatting changes usually do not require an update, but changes that alter the Rust concept being taught should be reflected here.
+If you change the CLI dispatch, core record types, capture/evidence flow, lineage handling, JSON helpers, or lock lifecycle code, review this walkthrough and update the affected step. Small formatting changes usually do not require an update, but changes that alter the Rust concept being taught should be reflected here.

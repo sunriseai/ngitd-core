@@ -13,18 +13,10 @@ whether a broader workflow should proceed.
 ## Getting Started
 
 New to this codebase, or experienced in other languages but new to Rust? Start
-with the guided Code Hike walkthrough at
-[docs/walkthrough.mdx](./docs/walkthrough.mdx). It explains the main CLI and core
+with the guided walkthrough at
+[docs/walkthrough.md](./docs/walkthrough.md). It explains the main CLI and core
 library paths through concrete Rust concepts: ownership, `Result`, enum matching,
 traits, iterator chains, and lock cleanup.
-
-To preview the walkthrough locally:
-
-```text
-cd walkthrough-preview
-npm install
-npm run dev -- --hostname 127.0.0.1 --port 3027
-```
 
 Build and test the workspace:
 
@@ -112,7 +104,7 @@ carry neutral evidence-rollup context, not core-owned workflow judgement.
 ## Reviewing Rust Changes
 
 If you are reviewing this repository as a new Rust reader, read
-[docs/walkthrough.mdx](./docs/walkthrough.mdx) before changing core
+[docs/walkthrough.md](./docs/walkthrough.md) before changing core
 capture/evidence/lineage behavior. It calls out the Rust-specific patterns that
 matter in this codebase: whether a value is moved, borrowed, or cloned; where
 `?` propagates errors; which enum matches need to stay exhaustive; which generic
